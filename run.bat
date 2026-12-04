@@ -1,7 +1,7 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-python -X utf8 -m unittest discover -s tests -t . -v
-set "code=%errorlevel%"
+python -X utf8 -m src.main %*
+set "exit_code=%errorlevel%"
 popd
-exit /b %code%
+exit /b %exit_code%

@@ -22,15 +22,18 @@ def _environment() -> dict:
     return environment
 
 
-def _run_cli(data: bytes = b"", args: tuple = (), cwd: Path = ROOT):
+def _run_cli(data: bytes = b"", args: tuple = (), cwd: Path = ROOT,
+             ioencoding: str = "utf-8"):
     """Run the real module with separate binary standard streams."""
+    environment = _environment()
+    environment["PYTHONIOENCODING"] = ioencoding
     return subprocess.run(
         [sys.executable, "-X", "utf8", "-m", "src.main", *args],
         input=data,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         cwd=cwd,
-        env=_environment(),
+        env=environment,
         timeout=20,
         check=False,
     )
@@ -129,6 +132,15 @@ class TestCli(unittest.TestCase):
         """Reject invalid UTF-8 even after an otherwise valid value."""
         self.assert_failed_cleanly(_run_cli(b"0x1\xff"))
 
+    def test_utf8_is_independent_of_environment(self):
+        """Ignore text-stream encoding overrides and reject invalid UTF-8."""
+        source = b"\xef\xbb\xbf0x2a"
+        self.assert_converted(_run_cli(source, ioencoding="cp1252"), 42)
+        self.assert_converted(_run_cli(source, ioencoding="utf-16"), 42)
+        self.assert_failed_cleanly(
+            _run_cli(b"0x1\xff", ioencoding="utf-8:ignore")
+        )
+
     def test_empty_input(self):
         """Reject an empty document without producing partial output."""
         self.assert_failed_cleanly(_run_cli())
@@ -159,13 +171,21 @@ class TestCli(unittest.TestCase):
             result = _run_cli(b"$[value: 0x2a,]", cwd=project)
         self.assert_converted(result, {"value": 42})
 
-    def test_stdout_encoding_failure(self):
-        """Report an unencodable output before any bytes are written."""
+    def test_stdout_uses_utf8_despite_text_encoding(self):
+        """Write UTF-8 bytes even if a text wrapper uses another encoding."""
         code = (
             "sys.stdout.reconfigure(encoding='ascii', errors='strict')\n"
             "main.format_yaml = lambda value: '\\u2603\\n'"
         )
-        self.assert_failed_cleanly(_run_injected(code))
+        result = _run_injected(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.decode("utf-8"), "\u2603\n")
+
+    def test_missing_standard_streams(self):
+        """Report unavailable streams without a traceback."""
+        for code in ("sys.stdin = None", "sys.stdout = None"):
+            with self.subTest(code=code):
+                self.assert_failed_cleanly(_run_injected(code))
 
     def test_stderr_encoding_failure(self):
         """Fall back to an ASCII diagnostic if stderr cannot encode it."""

@@ -6,3 +6,5 @@ venv/
 .vscode/
 output/
 result.yaml
+/sensors.yaml
+/store.yaml

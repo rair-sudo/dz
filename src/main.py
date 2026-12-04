@@ -25,7 +25,7 @@ def _report_error(error: Exception) -> None:
     try:
         sys.stderr.write(f"Ошибка: {error}\n")
         sys.stderr.flush()
-    except (OSError, UnicodeError, ValueError):
+    except (AttributeError, OSError, UnicodeError, ValueError):
         try:
             os.write(2, b"Error: input or output failed\n")
         except OSError:
@@ -38,11 +38,12 @@ def _run() -> int:
         description="Преобразовать конфигурацию из стандартного ввода в YAML."
     )
     parser.parse_args()
-    text = sys.stdin.read()
+    if sys.stdin is None or sys.stdout is None:
+        raise OSError("стандартный поток ввода или вывода недоступен")
+    text = sys.stdin.buffer.read().decode("utf-8")
     result = format_yaml(parse_text(text))
-    result.encode(sys.stdout.encoding or "utf-8", sys.stdout.errors or "strict")
-    sys.stdout.write(result)
-    sys.stdout.flush()
+    sys.stdout.buffer.write(result.encode("utf-8"))
+    sys.stdout.buffer.flush()
     return 0
 
 
